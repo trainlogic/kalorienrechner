@@ -781,6 +781,40 @@
      Muskulatur mit; bei 32 Prozent waeren 0,3 Prozent unnoetig zaeh.
      ------------------------------------------------------------------------ */
 
+  /* DAS TEMPO WAEHLT DER NUTZER (Benjamin 01.12.2026: "Wie schnell moechtest du
+     abnehmen?"). Drei Stufen ueber die Spanne der Positionspapiere (0,5 bis
+     1,0 % Koerpergewicht je Woche, siehe oben). Ohne Wahl bleibt die Rate
+     aus dem Fettanteil (abnehmRate) — fuer Bestandsnutzer aendert sich
+     nichts. Die Untergrenzen in zielKalorien gelten fuer jedes Tempo weiter;
+     "schnell" kann darum weniger liefern als geplant. */
+  var ABNEHM_TEMPO = { langsam: 0.5, mittel: 0.7, schnell: 1.0 };
+  function abnehmRateFuer(e, g, kfa, taugt) {
+    var t = ABNEHM_TEMPO[e && e.abnehmTempo];
+    return t ? t : abnehmRate(g, kfa, taugt);
+  }
+  /* Die drei Stufen fuer die Auswahl: Rate, kg je Woche und kcal am Tag fuer
+     DIESES Gewicht; empfohlen ist, was am Fettanteil haengt (mager: langsam,
+     sonst mittel — "schnell" wird nie empfohlen). mager = unter der ersten
+     Stufe der Staffel (Mann 15 %, Frau 25 %): dort kostet ein grosses
+     Defizit am ehesten Muskulatur. */
+  function abnehmTempoStufen(e) {
+    e = e || {};
+    var g = geschlecht(e.geschlecht), gewicht = zahl(e.gewichtKg);
+    var kfa = kfaZahl(e), taugt = kfaFuerRate(e);
+    var auto = abnehmRate(g, kfa, taugt);
+    var mager = taugt && kfa !== null && kfa < (ABNEHM_RATEN[g] || ABNEHM_RATEN.mann)[0].bisKfa;
+    return ["langsam", "mittel", "schnell"].map(function (k) {
+      var rate = ABNEHM_TEMPO[k];
+      return {
+        key: k, rateProWoche: rate, kgProWoche: runde(gewicht * rate / 100, 2),
+        kcalProTag: gewicht > 0 ? -Math.round(gewicht * rate / 100 * KCAL_JE_KG_FETT / 7 / (1 - TEF_ANTEIL)) : 0,
+        empfohlen: k === (auto <= 0.5 ? "langsam" : "mittel"),
+        gewaehlt: e.abnehmTempo === k,
+        mager: mager
+      };
+    });
+  }
+
   function abnehmRate(g, kfaProzent, belastbar) {
     if (!belastbar || kfaProzent === null) return ABNEHM_RATE_UNBEKANNT;
     var stufen = ABNEHM_RATEN[g] || ABNEHM_RATEN.mann;
@@ -841,7 +875,7 @@
     var tdee = zahl(e.gesamtumsatzKcal);
     var rate, kcal;
     if (ziel === "abnehmen") {
-      rate = abnehmRate(g, kfaZahl(e), kfaFuerRate(e));
+      rate = abnehmRateFuer(e, g, kfaZahl(e), kfaFuerRate(e));
       kcal = -Math.round(gewicht * rate / 100 * KCAL_JE_KG_FETT / 7 / (1 - TEF_ANTEIL));
     } else {
       var anteil = AUFBAU_UEBERSCHUSS[e.trainingLevel] !== undefined ? AUFBAU_UEBERSCHUSS[e.trainingLevel] : AUFBAU_UEBERSCHUSS.regular;
@@ -887,8 +921,8 @@
       abweichung = Math.round(e.festeAbweichungKcal);
       rate = rateAusAbweichung(abweichung, gewicht);
     } else if (ziel === "abnehmen") {
-      rate = abnehmRate(g, kfa, taugt);
-      if (!taugt) {
+      rate = abnehmRateFuer(e, g, kfa, taugt);
+      if (!taugt && !ABNEHM_TEMPO[e.abnehmTempo]) {
         hinweise.push("Ohne Körperfettanteil rechnen wir mit der mittleren Abnehmrate. Wähl ein Bild oder miss nach, dann passt sie zu dir.");
       }
       // Durch (1 - TEF): im Defizit sinkt auch der Verdauungsanteil, sonst
@@ -971,12 +1005,23 @@
     };
   }
 
-  function khWarngrenze(trainingKcalProWoche, minutenProWoche) {
+  /* `ausdauer` (23.11.2026, Pruefbericht docs/pruefung-2026-11-23/makros-fett-kh.md):
+     Burkes 5 g/kg fuer rund eine Stunde am Tag stammen aus dem Ausdauersport.
+     Bei Kraft und Metcons nennt die Literatur 3-5 g/kg (Iraki 2019), gegessen
+     werden 3,5-4,6 (Martinho 2025). Mit 5 erschien der Hinweis bei Benjamin
+     (83 kg, taeglich CrossFit) an jedem Tag und wurde ueberlesen. Darum gilt
+     die 5 in der Stufe 50-90 min nur mit einem Ausdauer- oder Hybrid-Plan,
+     sonst 4. Evidenz C, eine Setzung fuer einen Hinweis. */
+  var KH_STUFE_OHNE_AUSDAUER = { von: 5, auf: 4 };
+  function khWarngrenze(trainingKcalProWoche, minutenProWoche, ausdauer) {
     var min = zahl(minutenProWoche);
     if (min > 0) {
       var proTag = min / 7;
       for (var j = 0; j < KH_STUFEN_MIN.length; j++) {
-        if (proTag < KH_STUFEN_MIN[j].bisMinTag) return KH_STUFEN_MIN[j].jeKg;
+        if (proTag < KH_STUFEN_MIN[j].bisMinTag) {
+          var s = KH_STUFEN_MIN[j].jeKg;
+          return !ausdauer && s === KH_STUFE_OHNE_AUSDAUER.von ? KH_STUFE_OHNE_AUSDAUER.auf : s;
+        }
       }
     }
     var w = zahl(trainingKcalProWoche);
@@ -1076,14 +1121,17 @@
        Preis des Defizits und kein Fehler. Ein Hinweis, der bei jedem
        Abnehmenden als Mangel erscheint, wird ueberlesen, und dann ueberliest
        man auch den Fall, in dem wirklich Treibstoff fehlt. */
-    var grenze = khWarngrenze(e.trainingKcalProWoche, e.trainingMinutenProWoche);
+    var grenze = khWarngrenze(e.trainingKcalProWoche, e.trainingMinutenProWoche, e.ausdauer === true);
     if (khG < grenze * gewicht) {
-      var jeKg = Math.round(khG / gewicht * 10) / 10;
-      var text = String(jeKg).replace(".", ",");
+      /* Gramm am Tag statt Gramm je kg (Benjamin 23.11.2026): das Gewicht ist
+         bekannt, also steht die Menge da, die man essen und zaehlen kann.
+         Auf 5 g gerundet, die Stufe ist ohnehin eine Groessenordnung. */
+      var sollG = Math.round(grenze * gewicht / 5) * 5;
+      var istG = Math.round(khG);
       if (ziel === "abnehmen") {
-        hinweise.push("Mit " + text + " g Kohlenhydraten je kg liegst du unter dem, was dein Training sonst verlangt (rund " + grenze + " g). Das ist der Preis des Defizits — die letzten harten Sätze fühlen sich zäh an.");
+        hinweise.push("Dein Training verlangt sonst rund " + sollG + " g Kohlenhydrate am Tag (" + grenze + " g je kg), mit diesem Ziel sind es " + istG + " g. Das ist der Preis des Defizits: Die letzten harten Sätze fühlen sich zäh an.");
       } else {
-        hinweise.push("Für dein Training wären rund " + grenze + " g Kohlenhydrate je kg gut, hier sind es " + text + "." +
+        hinweise.push("Für dein Training wären rund " + sollG + " g Kohlenhydrate am Tag gut (" + grenze + " g je kg), hier sind es " + istG + " g." +
           (fettG > Math.round(Math.max(fettSoll, fettMin)) ? " Nimm sie vom Fett, das liegt noch über seinem Richtwert." : " Mehr geht nur über mehr Kalorien insgesamt."));
       }
     }
@@ -1532,6 +1580,7 @@
       kfaBelastbar: gu.kfa.belastbar,
       kfaQuelle: gu.kfa.quelle,
       trainingLevel: e.trainingLevel,
+      abnehmTempo: e.abnehmTempo,
       // Nur mit gemessenem Fettanteil: sonst waere die fettfreie Masse
       // geraten, und eine geratene Zahl darf die Vorgabe nicht anheben.
       magermasseKg: gu.kfa.belastbar ? gu.magermasseKg : 0,
@@ -1556,7 +1605,8 @@
       // nicht am Nettozuwachs.
       trainingKcalProWoche: at.kcalProWoche,
       // Seit Pruefrunde 3 nach Stunden gestaffelt (Burke 2011).
-      trainingMinutenProWoche: at.minutenProWoche
+      trainingMinutenProWoche: at.minutenProWoche,
+      ausdauer: e.ausdauer === true
     });
 
     hinweise = hinweise.concat(ziel.hinweise, m.hinweise);
@@ -1625,6 +1675,7 @@
     gesamtumsatz: gesamtumsatz,
     zielKalorien: zielKalorien,
     zielRate: zielRate,
+    abnehmTempoStufen: abnehmTempoStufen,
     makros: makros,
     khWarngrenze: khWarngrenze,
     verlaufAuswerten: verlaufAuswerten,

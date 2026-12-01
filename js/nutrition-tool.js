@@ -238,7 +238,7 @@
   const BILANZ = "tl_nutrition_bilanz";
   const BILANZ_FELDER = ["geschlecht", "gewichtKg", "groesseCm", "alterJahre", "trainingLevel",
     "kfaWeg", "kfaBild", "kfaEingabe", "halsCm", "bauchCm", "tailleCm", "huefteCm",
-    "schritte", "unruhig", "trainingWeg", "aktivitaeten", "ziel"];
+    "schritte", "unruhig", "trainingWeg", "aktivitaeten", "ziel", "abnehmTempo"];
   const VERLAUF = "tl_gewicht_verlauf";
 
   let zustand = null;
@@ -547,6 +547,8 @@
         : [LEERE_AKTIVITAET()],
 
       ziel: alt.ziel || "halten",
+      // "" = keine Wahl: die Rate kommt wie bisher aus dem Fettanteil.
+      abnehmTempo: ["langsam", "mittel", "schnell"].includes(alt.abnehmTempo) ? alt.abnehmTempo : "",
       // Nicht gemerkt: eine Wiegung von gestern gehoert nicht in das Feld
       // fuer heute.
       gewichtHeute: ""
@@ -847,6 +849,38 @@
       `<div class="nut-hinweis">${WEB ? "Bleibt in deinem Browser auf diesem Gerät." : "Bleibt in dieser App und ändert dein Profil nicht."}</div>`;
   }
 
+  /* "Wie schnell moechtest du abnehmen?" (Benjamin 01.12.2026): drei Stufen
+     mit dem, was sie fuer DIESES Gewicht bedeuten, und was dafuer und dagegen
+     spricht. Der Satz zum schweren Training steht immer darunter: im Defizit
+     ist die Last der Reiz, der die Muskulatur haelt. */
+  const TEMPO_TEXT = {
+    langsam: ["Langsam", "Wenig Hunger, volle Kraft im Training, die Muskulatur bleibt am sichersten.", "Es dauert länger, und die Waage zeigt den Trend erst nach drei bis vier Wochen."],
+    mittel: ["Mittel", "Sichtbarer Fortschritt, im Alltag gut durchzuhalten.", "An manchen Tagen Hunger und etwas weniger Energie im Training."],
+    schnell: ["Schnell", "Der kürzeste Weg, passend für wenige Wochen oder bei höherem Körperfettanteil.", "Mehr Hunger, schwächere Einheiten und schlechtere Erholung."]
+  };
+  function tempoBereich() {
+    if (!(Number(zustand.gewichtKg) > 0)) return "";
+    const kfa = window.NutritionCalc.kfaBestimmen(eingabeBauen());
+    const stufen = window.NutritionCalc.abnehmTempoStufen({
+      geschlecht: zustand.geschlecht, gewichtKg: zustand.gewichtKg, abnehmTempo: zustand.abnehmTempo,
+      kfaProzent: kfa.prozent, kfaBelastbar: kfa.belastbar, kfaQuelle: kfa.quelle
+    });
+    const zahl = (n) => String(n).replace(".", ",");
+    return `<div class="nut-feld-titel" style="margin-top:12px">Wie schnell möchtest du abnehmen?</div>
+      <div class="nut-tempo">${stufen.map((s) => {
+        const t = TEMPO_TEXT[s.key];
+        let dagegen = t[2];
+        if (s.key === "schnell" && s.mager) dagegen += " Bei deinem Körperfettanteil geht in diesem Tempo eher Muskulatur mit.";
+        if (s.key === "schnell" && zustand.geschlecht === "frau") dagegen += " Ein großes Defizit über längere Zeit kann den Zyklus stören.";
+        return `<button type="button" data-feld="abnehmTempo" data-wert="${s.key}" aria-pressed="${s.gewaehlt}">
+          <span class="nut-tempo-kopf"><b>${t[0]}</b>${s.empfohlen ? `<em>Empfohlen</em>` : ""}<i>${zahl(s.rateProWoche)} % pro Woche</i></span>
+          <span class="nut-tempo-zahl">rund ${zahl(s.kgProWoche)} kg je Woche · −${Math.abs(s.kcalProTag).toLocaleString("de-DE")} kcal am Tag</span>
+          <span class="nut-tempo-text"><b>Dafür:</b> ${t[1]}</span>
+          <span class="nut-tempo-text"><b>Dagegen:</b> ${dagegen}</span>
+        </button>`; }).join("")}</div>
+      <div class="nut-hinweis nut-tempo-training"><b>Bei jedem Tempo: weiter schwer trainieren.</b> Schwere Sätze nah an deinen gewohnten Gewichten sind der Reiz, der deine Muskulatur im Defizit hält. Wird es zäh, kürze lieber den Umfang als das Gewicht, und iss dein Eiweiß.</div>`;
+  }
+
   /* Was das gewaehlte Ziel bedeutet — SCHON HIER, nicht erst im Ergebnis.
      Die Rate ist die Zahl, an der der Nutzer nach vier Wochen prueft, ob es
      funktioniert hat; sie gehoert an die Stelle, an der er sich entscheidet. */
@@ -859,7 +893,8 @@
       kfaProzent: kfa.prozent,
       kfaBelastbar: kfa.belastbar,
       kfaQuelle: kfa.quelle,
-      trainingLevel: zustand.trainingLevel
+      trainingLevel: zustand.trainingLevel,
+      abnehmTempo: zustand.abnehmTempo
     });
 
     if (r.ziel === "halten") {
@@ -875,7 +910,8 @@
     const verb = r.ziel === "abnehmen" ? "verlierst" : "legst";
     const nachsatz = r.ziel === "abnehmen" ? "" : " zu";
     const worauf = r.ziel === "abnehmen"
-      ? (kfa.belastbar ? "Das richtet sich nach deinem Körperfettanteil: je magerer, desto langsamer, sonst geht Muskulatur mit."
+      ? zustand.abnehmTempo ? "Das ist das Tempo, das du gewählt hast. Liegt das Ergebnis darunter, schützt eine Untergrenze deinen Grundumsatz oder deine Energie fürs Training."
+      : (kfa.belastbar ? "Das richtet sich nach deinem Körperfettanteil: je magerer, desto langsamer, sonst geht Muskulatur mit."
                        : "Ohne gemessenen Körperfettanteil nehmen wir die mittlere Rate. Miss nach, dann wird es genauer.")
       : "Das richtet sich nach deinem Trainingsstand: beim Anfänger wird mehr davon Muskel.";
 
@@ -994,6 +1030,7 @@
           { wert: "regular", text: "Erfahren" },
           { wert: "competitive", text: "Wettkampf" }
         ], zustand.trainingLevel) : ""}
+        ${zustand.ziel === "abnehmen" ? tempoBereich() : ""}
         <div style="margin-top:10px">${zielErklaerung()}</div>
       </div>
 
@@ -1024,8 +1061,11 @@
       schritte: zustand.schritte,
       unruhig: zustand.unruhig,
       ziel: zustand.ziel,
-      trainingLevel: zustand.trainingLevel
+      trainingLevel: zustand.trainingLevel,
+      abnehmTempo: zustand.abnehmTempo
     };
+    // Kohlenhydrat-Hinweis: die Ausdauer-Stufe (5 g/kg) nur mit Ausdauer- oder Hybrid-Plan.
+    if (!WEB) { const pl = plan(); const g = pl && pl.config && pl.config.goal; e.ausdauer = g === "ausdauer" || g === "hybrid"; }
 
     if (zustand.kfaWeg === "bild" && zustand.kfaBild !== null) {
       e.kfaProzent = LEITER[zustand.geschlecht][zustand.kfaBild].wert;
@@ -1260,7 +1300,9 @@
       const knopf = ev.target.closest("button[data-feld]");
       if (knopf) {
         const feldName = knopf.dataset.feld;
-        zustand[feldName] = feldName === "kfaBild" ? Number(knopf.dataset.wert) : knopf.dataset.wert;
+        // Tempo: noch einmal auf die gewaehlte Stufe = Wahl zuruecknehmen (Rate wieder aus dem Fettanteil).
+        if (feldName === "abnehmTempo" && zustand.abnehmTempo === knopf.dataset.wert) zustand.abnehmTempo = "";
+        else zustand[feldName] = feldName === "kfaBild" ? Number(knopf.dataset.wert) : knopf.dataset.wert;
         // Wer das Geschlecht wechselt, hat eine andere Bilderleiter — die
         // alte Auswahl passt dann nicht mehr.
         if (feldName === "geschlecht") { zustand.kfaBild = null; insProfil("geschlecht", zustand.geschlecht); }
@@ -1503,6 +1545,16 @@
         } else bedarfVerlaufFortschreiben(b.werte, korrekturGemerkt().kcal);
       }
       if (b) zustand = Object.assign({}, zustand, b.werte);
+      /* Das Alter folgt dem Geburtstag, auch in den uebernommenen Angaben
+         (29.11.2026: Benjamin wurde am 17.11. 39, gerechnet wurde weiter mit
+         der 38 vom Uebernehmen am 14.11.). Ein Geburtstag ist keine Aenderung,
+         die man bestaetigen muss. Fuer vergangene Tage das Alter an dem Tag. */
+      const G = window.TLGeburtstag;
+      if (b && G && zustand.geburtstag) {
+        const am = opt && typeof opt.tag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(opt.tag) ? new Date(opt.tag + "T12:00:00") : new Date();
+        const a = G.alter(zustand.geburtstag, am);
+        if (a !== null && a >= 0) zustand.alterJahre = a;
+      }
       const e = eingabeBauen();
       const r = C.berechnen(e);
       if (!r.vollstaendig) return { vollstaendig: false, eingerichtet };
@@ -1526,6 +1578,7 @@
         kfaBelastbar: !!(r.kfa && r.kfa.belastbar),
         kfaQuelle: r.kfa ? r.kfa.quelle : null,
         trainingLevel: e.trainingLevel,
+        abnehmTempo: e.abnehmTempo,
         magermasseKg: mager,
         trainingKcal: sport,
         trainingMinutenProWoche: r.trainingMinutenProWoche,
@@ -1549,7 +1602,8 @@
         // Die KH-Stufen sind an Trainingsstunden je Woche geeicht, nicht am
         // einzelnen Tag — deshalb bleibt hier der Wochenwert des Rechners.
         trainingKcalProWoche: r.trainingKcalProWoche,
-        trainingMinutenProWoche: r.trainingMinutenProWoche
+        trainingMinutenProWoche: r.trainingMinutenProWoche,
+        ausdauer: e.ausdauer === true
       });
       return {
         vollstaendig: true,

@@ -21,26 +21,34 @@
   const s = (label, met, code) => ({ label, met, code });
   const w = (label, met, code, watt, formel) => ({ label, met, code, watt, formel });
 
+  /* erg: welche Mengen man zusaetzlich eintragen kann ("3 x 20 cal", "5 x 500 m",
+     Benjamin 29.11.2026: SkiErg fand sich nur im Krafttraining). Bei "cal"
+     zaehlt die Zahl vom Display als Verbrauch, die Dauer ist dann freiwillig. */
   /* ausdauer: Log bekommt den Tag "endurance" (Auszeichnungen in badges.js).
      schritte: Gehen — der Hinweis auf die Alltagsschritte im Tagesbedarf. */
   const KATALOG = [
     // ---- Sport ----
     { id: "kraft", art: "sport", name: "Krafttraining", suche: "gym hanteln bodybuilding fitnessstudio gewichte maschinen", oeffnet: "kraft" },
-    { id: "laufen", art: "sport", name: "Laufen", suche: "joggen running", ausdauer: true, min: 30, std: 2, stufen: [
+    { id: "laufen", art: "sport", name: "Laufen", suche: "joggen running", ausdauer: true, erg: ["m"], min: 30, std: 2, stufen: [
       s("locker joggen", 7.5, "12020"), s("8 km/h", 8.5, "12030"), s("10 km/h", 9.3, "12050"), s("11 km/h", 10.5, "12060"),
       s("12 km/h", 11.8, "12080"), s("13 km/h", 12.0, "12090"), s("14 km/h", 12.5, "12100"), s("16 km/h", 14.8, "12120")] },
     { id: "rad", art: "sport", name: "Radfahren (sportlich)", suche: "rennrad fahrrad bike cycling", ausdauer: true, min: 60, std: 1, stufen: [
       s("16–19 km/h", 6.8, "01020"), s("19–22 km/h", 8.0, "01030"), s("22–25 km/h", 10.0, "01040"), s("über 25 km/h", 12.0, "01050")] },
     { id: "mtb", art: "sport", name: "Mountainbike", suche: "mtb gelaende fahrrad", ausdauer: true, min: 60, std: 0, stufen: [
       s("allgemein", 8.5, "01009"), s("bergauf, hart", 14.0, "01003")] },
-    { id: "ergo", art: "sport", name: "Ergometer (Rad)", suche: "heimtrainer bike assault echo watt", ausdauer: true, min: 30, std: 1, stufen: [
+    { id: "ergo", art: "sport", name: "Ergometer (Rad)", suche: "heimtrainer bike bikeerg airbike assault echo watt", ausdauer: true, erg: ["cal", "m"], min: 30, std: 1, stufen: [
       w("50 W", 4.0, "01214", 50, "rad"), w("100 W", 6.0, "01220", 100, "rad"), w("150 W", 8.0, "01228", 150, "rad"),
       w("200 W", 10.8, "01236", 200, "rad"), w("250 W", 12.5, "01240", 250, "rad")] },
     { id: "spinning", art: "sport", name: "Spinning / Indoor-Cycling", suche: "kurs rpm", ausdauer: true, min: 45, std: 0, stufen: [s("Kurs", 9.0, "01270")] },
-    { id: "rudern", art: "sport", name: "Rudern (Ergometer)", suche: "rower concept2 row", ausdauer: true, min: 30, std: 1, stufen: [
+    { id: "rudern", art: "sport", name: "Rudern (Ergometer)", suche: "rower concept2 row rowerg", ausdauer: true, erg: ["cal", "m"], min: 30, std: 1, stufen: [
       w("unter 100 W", 5.0, "02071", 80, "rudern"), w("100–149 W", 7.5, "02072", 125, "rudern"),
       w("150–199 W", 11.0, "02073", 175, "rudern"), w("ab 200 W", 14.0, "02074", 225, "rudern")] },
-    { id: "schwimmen", art: "sport", name: "Schwimmen", suche: "kraul brust bahnen swim", ausdauer: true, min: 45, std: 1, stufen: [
+    /* SkiErg: kein Eintrag im Compendium 2024. Concept2 rechnet Ski wie Rudern
+       aus der Leistung (dieselbe Formel am PM5), darum dieselben Watt-Stufen. */
+    { id: "skierg", art: "sport", name: "SkiErg", suche: "ski erg concept2 skierg skiing langlauf", ausdauer: true, erg: ["cal", "m"], min: 20, std: 1, stufen: [
+      w("unter 100 W", 5.0, "02071", 80, "rudern"), w("100–149 W", 7.5, "02072", 125, "rudern"),
+      w("150–199 W", 11.0, "02073", 175, "rudern"), w("ab 200 W", 14.0, "02074", 225, "rudern")] },
+    { id: "schwimmen", art: "sport", name: "Schwimmen", suche: "kraul brust bahnen swim", ausdauer: true, erg: ["m"], min: 45, std: 1, stufen: [
       s("Brust gemütlich", 5.3, "18265"), s("Kraul langsam", 5.8, "18292"), s("Kraul mittel", 8.0, "18290"),
       s("Kraul schnell", 10.5, "18280"), s("Brust Training", 10.3, "18260"), s("Rücken gemütlich", 4.8, "18255")] },
     { id: "crosstrainer", art: "sport", name: "Crosstrainer", suche: "elliptical", ausdauer: true, min: 30, std: 0, stufen: [
